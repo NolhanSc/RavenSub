@@ -4,65 +4,610 @@
 <head>
     <meta charset="UTF-8">
     <style>
-        body {
-            width: 250px;
-            background: #121218;
-            color: #fff;
-            font-family: Arial, sans-serif;
-            padding: 12px;
+        * {
+            box-sizing: border-box;
             margin: 0;
+            padding: 0;
         }
 
-        h3 {
-            margin: 0 0 10px 0;
-            font-size: 14px;
-            color: #8ab4f8;
-        }
-
-        button,
-        select {
-            width: 100%;
-            margin-bottom: 8px;
-            padding: 7px;
-            border-radius: 5px;
-            border: 1px solid #333;
-            background: #1e1e26;
-            color: #fff;
-            cursor: pointer;
+        body {
+            width: 380px;
+            background: radial-gradient(circle at top right, #162938 0%, #0d151e 55%, #0a1017 100%);
+            color: #e6f0f7;
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            padding: 14px;
             font-size: 12px;
+            user-select: none;
         }
 
-        button:hover {
-            background: #2c2c38;
-        }
-
-        .row {
+        /* En-tête */
+        .header {
             display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 12px;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .brand-icon {
+            width: 38px;
+            height: 38px;
+            border-radius: 10px;
+            background: linear-gradient(135deg, #1b3244, #0f1c26);
+            border: 1px solid rgba(56, 217, 245, 0.3);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+        }
+
+        .brand-icon img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .brand-title h1 {
+            font-size: 17px;
+            font-weight: 700;
+            letter-spacing: 0.3px;
+            color: #f4f9fc;
+        }
+
+        .brand-title span {
+            color: #38d9f5;
+        }
+
+        .brand-sub {
+            font-size: 9px;
+            letter-spacing: 1px;
+            color: #7e98ad;
+            text-transform: uppercase;
+            margin-top: 1px;
+        }
+
+        .status-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            margin-top: 4px;
+            padding: 2px 8px;
+            border-radius: 99px;
+            background: rgba(15, 29, 40, 0.9);
+            border: 1px solid rgba(56, 217, 245, 0.22);
+            font-size: 9.5px;
+            color: #9bb5c9;
+        }
+
+        .dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: #64748b;
+        }
+
+        .dot.active {
+            background: #2ee59d;
+            box-shadow: 0 0 8px #2ee59d;
+        }
+
+        .version-badge {
+            padding: 3px 8px;
+            border-radius: 6px;
+            background: rgba(56, 217, 245, 0.12);
+            border: 1px solid rgba(56, 217, 245, 0.35);
+            color: #5ce1f7;
+            font-weight: 600;
+            font-size: 10.5px;
+        }
+
+        /* Cartes vitrées */
+        .card {
+            background: rgba(18, 30, 42, 0.72);
+            border: 1px solid rgba(112, 165, 204, 0.16);
+            border-radius: 12px;
+            padding: 11px;
+            margin-bottom: 10px;
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+        }
+
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+
+        .card-title {
+            font-size: 11px;
+            font-weight: 600;
+            color: #b8cde0;
+            letter-spacing: 0.4px;
+        }
+
+        .card-meta {
+            font-size: 10px;
+            color: #6e889e;
+        }
+
+        /* Live Sync Timer */
+        .timer-display {
+            text-align: center;
+            font-variant-numeric: tabular-nums;
+            margin: 2px 0 8px 0;
+        }
+
+        .timer-current {
+            font-size: 24px;
+            font-weight: 700;
+            color: #38d9f5;
+            text-shadow: 0 0 14px rgba(56, 217, 245, 0.35);
+            letter-spacing: 0.5px;
+        }
+
+        .timer-total {
+            font-size: 13px;
+            color: #6c8599;
+            margin-left: 4px;
+        }
+
+        /* Onde / barre de progression */
+        .wave-track {
+            position: relative;
+            height: 18px;
+            background: rgba(10, 18, 26, 0.85);
+            border-radius: 6px;
+            border: 1px solid rgba(56, 217, 245, 0.15);
+            overflow: hidden;
+            margin-bottom: 8px;
+            display: flex;
+            align-items: center;
+            padding: 0 6px;
+            gap: 2px;
+        }
+
+        .wave-progress {
+            position: absolute;
+            left: 0;
+            top: 0;
+            bottom: 0;
+            width: 0%;
+            background: linear-gradient(90deg, rgba(56, 217, 245, 0.12), rgba(56, 217, 245, 0.32));
+            border-right: 2px solid #38d9f5;
+            transition: width 0.15s linear;
+            pointer-events: none;
+        }
+
+        .wave-bars {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            height: 12px;
+            opacity: 0.55;
+        }
+
+        .wave-bars span {
+            width: 2px;
+            background: #4e738f;
+            border-radius: 2px;
+        }
+
+        /* Aperçu sous-titre en direct */
+        .live-preview {
+            background: rgba(10, 17, 24, 0.85);
+            border: 1px solid rgba(112, 165, 204, 0.16);
+            border-radius: 8px;
+            padding: 7px 10px;
+            text-align: center;
+            font-size: 11.5px;
+            color: #dcebf7;
+            min-height: 32px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 9px;
+            font-style: italic;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        /* Contrôles de timing */
+        .timing-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
             gap: 6px;
         }
 
-        #status {
+        .btn-group {
+            display: flex;
+            gap: 4px;
+        }
+
+        button {
+            background: rgba(24, 41, 56, 0.9);
+            border: 1px solid rgba(112, 165, 204, 0.22);
+            color: #e2effa;
+            border-radius: 7px;
+            padding: 5px 9px;
             font-size: 11px;
-            color: #aaa;
-            margin-top: 4px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+
+        button:hover {
+            background: rgba(36, 61, 82, 0.95);
+            border-color: rgba(56, 217, 245, 0.5);
+            color: #fff;
+        }
+
+        button.active-btn {
+            background: rgba(56, 217, 245, 0.18);
+            border-color: #38d9f5;
+            color: #5ce1f7;
+        }
+
+        .offset-readout {
+            text-align: center;
+            line-height: 1.2;
+        }
+
+        .offset-val {
+            font-size: 13px;
+            font-weight: 700;
+            color: #38d9f5;
+        }
+
+        .offset-sub {
+            font-size: 9px;
+            color: #2ee59d;
+        }
+
+        /* Bibliothèque & Liste des épisodes */
+        #dropZone {
+            border: 1.5px dashed rgba(56, 217, 245, 0.35);
+            border-radius: 8px;
+            padding: 8px;
+            text-align: center;
+            font-size: 11px;
+            color: #8eb2cc;
+            background: rgba(11, 20, 29, 0.6);
+            cursor: pointer;
+            transition: 0.15s;
+            margin-bottom: 8px;
+        }
+
+        #dropZone:hover,
+        #dropZone.dragover {
+            border-color: #38d9f5;
+            background: rgba(56, 217, 245, 0.1);
+            color: #fff;
+        }
+
+        .ep-list {
+            max-height: 132px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            padding-right: 2px;
+        }
+
+        .ep-list::-webkit-scrollbar {
+            width: 4px;
+        }
+
+        .ep-list::-webkit-scrollbar-thumb {
+            background: rgba(112, 165, 204, 0.25);
+            border-radius: 4px;
+        }
+
+        .ep-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            padding: 6px 8px;
+            border-radius: 7px;
+            background: rgba(12, 21, 30, 0.75);
+            border: 1px solid rgba(112, 165, 204, 0.12);
+            cursor: pointer;
+            transition: 0.12s;
+        }
+
+        .ep-item:hover {
+            border-color: rgba(56, 217, 245, 0.35);
+            background: rgba(20, 35, 48, 0.9);
+        }
+
+        .ep-item.active {
+            background: linear-gradient(90deg, rgba(56, 217, 245, 0.18), rgba(18, 34, 48, 0.9));
+            border-color: rgba(56, 217, 245, 0.55);
+        }
+
+        .ep-name {
+            flex: 1;
+            min-width: 0;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            font-size: 11px;
+            color: #d7e7f5;
+        }
+
+        .ep-item.active .ep-name {
+            color: #fff;
+            font-weight: 600;
+        }
+
+        .ep-tag {
+            font-size: 9.5px;
+            padding: 2px 6px;
+            border-radius: 4px;
+            white-space: nowrap;
+            font-weight: 600;
+        }
+
+        .tag-done {
+            background: rgba(46, 229, 157, 0.12);
+            color: #2ee59d;
+            border: 1px solid rgba(46, 229, 157, 0.25);
+        }
+
+        .tag-live {
+            background: rgba(56, 217, 245, 0.2);
+            color: #5ce1f7;
+            border: 1px solid rgba(56, 217, 245, 0.45);
+        }
+
+        .tag-wait {
+            background: rgba(100, 116, 139, 0.18);
+            color: #8da4b8;
+        }
+
+        .ep-del {
+            background: transparent;
+            border: none;
+            color: #7c93a6;
+            padding: 2px 4px;
+            font-size: 11px;
+        }
+
+        .ep-del:hover {
+            color: #f87171;
+            background: transparent;
+            border: none;
+        }
+
+        .lib-actions {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 8px;
+            gap: 6px;
+        }
+
+        .btn-danger {
+            color: #fca5a5;
+            border-color: rgba(248, 113, 113, 0.25);
+        }
+
+        .btn-danger:hover {
+            background: rgba(248, 113, 113, 0.15);
+            border-color: #f87171;
+        }
+
+        /* Ajustements visuels */
+        .grid-2 {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-bottom: 8px;
+        }
+
+        .slider-label {
+            display: flex;
+            justify-content: space-between;
+            font-size: 10.5px;
+            color: #9ab4c9;
+            margin-bottom: 4px;
+        }
+
+        .slider-label b {
+            color: #38d9f5;
+        }
+
+        input[type="range"] {
+            width: 100%;
+            accent-color: #38d9f5;
+            height: 4px;
+            background: #1a2c3d;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+
+        .visual-bottom {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            padding-top: 6px;
+            border-top: 1px solid rgba(112, 165, 204, 0.12);
+        }
+
+        .color-pills {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .pill-white.selected {
+            background: #f8fafc;
+            color: #0f172a;
+            border-color: #fff;
+        }
+
+        .pill-yellow.selected {
+            background: #facc15;
+            color: #0f172a;
+            border-color: #fde047;
+        }
+
+        .check-label {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            font-size: 10.5px;
+            color: #c4d8e8;
+            cursor: pointer;
+        }
+
+        input[type="checkbox"] {
+            accent-color: #38d9f5;
+            cursor: pointer;
+        }
+
+        /* Pied de page */
+        .footer {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 9.5px;
+            color: #6b8499;
+            padding: 0 2px;
+        }
+
+        .footer-toggles {
+            display: flex;
+            gap: 8px;
+            align-items: center;
         }
     </style>
 </head>
 
 <body>
-    <h3>RavenSub</h3>
-    <button id="addBtn">+ Importer des fichiers .srt</button>
-    <input type="file" id="fileInput" accept=".srt" multiple style="display:none">
-    <select id="epSelect" style="display:none"></select>
-    <div class="row">
-        <button id="minusBtn">-0.5s</button>
-        <button id="plusBtn">+0.5s</button>
+
+    <!-- En-tête -->
+    <div class="header">
+        <div class="brand">
+            <div class="brand-icon"><img src="icon.png" alt="RavenSub"></div>
+            <div class="brand-title">
+                <h1>Raven<span>Sub</span></h1>
+                <div class="brand-sub">Subtitle Player • Season Sync</div>
+                <div class="status-pill">
+                    <span class="dot" id="connDot"></span>
+                    <span id="connText">Recherche du lecteur...</span>
+                </div>
+            </div>
+        </div>
+        <span class="version-badge">v2.0</span>
     </div>
-    <div class="row">
-        <button id="smallerBtn">A- (Plus petit)</button>
-        <button id="largerBtn">A+ (Plus grand)</button>
+
+    <!-- Carte 1 : Live Sync Timer -->
+    <div class="card">
+        <div class="card-header">
+            <span class="card-title">LIVE SYNC TIMER</span>
+            <span class="card-meta" id="syncBadge">En attente de lecture</span>
+        </div>
+
+        <div class="timer-display">
+            <span class="timer-current" id="timerCurrent">00:00:00.00</span>
+            <span class="timer-total" id="timerTotal">/ 00:00:00</span>
+        </div>
+
+        <div class="wave-track">
+            <div class="wave-progress" id="waveProgress"></div>
+            <div class="wave-bars" id="waveBars"></div>
+        </div>
+
+        <div class="live-preview" id="livePreview">« Aucun sous-titre actif à cet instant »</div>
+
+        <div class="timing-row">
+            <div class="btn-group">
+                <button id="minusBtn">-0.5s</button>
+                <button id="resetOffsetBtn" class="active-btn">0.0s</button>
+                <button id="plusBtn">+0.5s</button>
+            </div>
+            <div class="offset-readout">
+                <div class="offset-val" id="offsetVal">+0.0s</div>
+                <div class="offset-sub" id="offsetSub">✓ Synchronisé</div>
+            </div>
+            <button id="nextEpBtnTop" title="Passer à l'épisode suivant">⏭ Suivant</button>
+        </div>
     </div>
-    <div id="status">Aucun sous-titre chargé</div>
+
+    <!-- Carte 2 : Bibliothèque de Saison -->
+    <div class="card">
+        <div class="card-header">
+            <span class="card-title">Bibliothèque de Saison</span>
+            <span class="card-meta" id="libCount">0 fichier</span>
+        </div>
+
+        <div id="dropZone">⬇ Glisser-déposer vos fichiers .srt, .vtt, .ass</div>
+        <input type="file" id="fileInput" accept=".srt,.vtt,.ass,.ssa" multiple style="display:none">
+
+        <div class="ep-list" id="epList"></div>
+
+        <div class="lib-actions" id="libActions" style="display:none">
+            <label class="check-label">
+                <input type="checkbox" id="autoNextCheck" checked>
+                <span>Auto-épisode suivant</span>
+            </label>
+            <button id="delAllBtn" class="btn-danger">🗑 Tout vider</button>
+        </div>
+    </div>
+
+    <!-- Carte 3 : Ajustements visuels -->
+    <div class="card" style="margin-bottom:8px">
+        <div class="card-header">
+            <span class="card-title">Ajustements visuels</span>
+            <span class="card-meta">Ctrl + ↑/↓</span>
+        </div>
+
+        <div class="grid-2">
+            <div>
+                <div class="slider-label"><span>Taille du texte</span><b id="sizeVal">28px</b></div>
+                <input type="range" id="sizeRange" min="16" max="68" step="2" value="28">
+            </div>
+            <div>
+                <div class="slider-label"><span>Position verticale</span><b id="posVal">10%</b></div>
+                <input type="range" id="posRange" min="2" max="50" step="1" value="10">
+            </div>
+        </div>
+
+        <div class="visual-bottom">
+            <div class="color-pills">
+                <span style="color:#8ea9be; font-size:10.5px;">Couleur :</span>
+                <button id="whiteBtn" class="pill-white selected">Blanc</button>
+                <button id="yellowBtn" class="pill-yellow">Jaune</button>
+            </div>
+            <label class="check-label">
+                <input type="checkbox" id="bgCheck">
+                <span>Fond noir</span>
+            </label>
+        </div>
+    </div>
+
+    <!-- Pied de page -->
+    <div class="footer">
+        <span id="status">Prêt</span>
+        <div class="footer-toggles">
+            <label class="check-label" title="Afficher un petit timer discret sous les sous-titres sur la vidéo">
+                <input type="checkbox" id="hudTimerCheck">
+                <span>Timer HUD vidéo</span>
+            </label>
+        </div>
+    </div>
+
     <script src="popup.js"></script>
 </body>
 

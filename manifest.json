@@ -1,8 +1,8 @@
 {
     "manifest_version": 3,
     "name": "RavenSub",
-    "version": "1.0",
-    "description": "Charge et mémorise tes sous-titres .srt par saison avec synchronisation automatique.",
+    "version": "2.0",
+    "description": "Lecteur de sous-titres locaux (.srt, .vtt, .ass) avec Live Sync Timer, mémorisation par épisode et personnalisation visuelle.",
     "icons": {
         "16": "icon.png",
         "48": "icon.png",
@@ -14,7 +14,9 @@
         "default_popup": "popup.html"
     },
     "permissions": [
-        "storage"
+        "storage",
+        "activeTab",
+        "scripting"
     ],
     "content_scripts": [
         {
