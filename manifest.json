@@ -1,8 +1,8 @@
 {
     "manifest_version": 3,
     "name": "RavenSub",
-    "version": "2.0",
-    "description": "Lecteur de sous-titres locaux (.srt, .vtt, .ass) avec Live Sync Timer, mémorisation par épisode et personnalisation visuelle.",
+    "version": "2.1",
+    "description": "Lecteur de sous-titres locaux (.srt, .vtt, .ass) avec Live Sync Timer, pointeur d'épisode sur mesure et personnalisation visuelle.",
     "icons": {
         "16": "icon.png",
         "48": "icon.png",

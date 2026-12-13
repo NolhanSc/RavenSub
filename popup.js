@@ -1,6 +1,10 @@
 const dropZone = document.getElementById('dropZone');
 const fileInput = document.getElementById('fileInput');
 const epList = document.getElementById('epList');
+const pickerBox = document.getElementById('pickerBox');
+const pickerInfo = document.getElementById('pickerInfo');
+const pickElemBtn = document.getElementById('pickElemBtn');
+const clearPickBtn = document.getElementById('clearPickBtn');
 const libActions = document.getElementById('libActions');
 const libCount = document.getElementById('libCount');
 const status = document.getElementById('status');
@@ -31,9 +35,11 @@ const DEFAULT_PREFS = {
     bottomPct: 10,
     color: '#ffffff',
     bgBox: false,
-    autoNext: true,
+    autoNext: false,
     showHudTimer: false
 };
+
+let currentHostname = '';
 
 (function buildWaveBars() {
     const heights = [30, 55, 80, 45, 95, 60, 40, 85, 100, 50, 35, 75, 90, 45, 65, 85, 40, 70, 95, 55, 35, 80, 60, 45, 90, 70, 40, 65, 85, 50, 35, 75, 60, 45, 80, 40];
@@ -55,8 +61,18 @@ function formatHMS(sec, withMs = false) {
     return `${base}.${String(cs).padStart(2, '0')}`;
 }
 
-async function sendToActiveTab(msg) {
+async function getActiveTab() {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (tab && tab.url && tab.url.startsWith('http')) {
+        try {
+            currentHostname = new URL(tab.url).hostname;
+        } catch (e) { }
+    }
+    return tab;
+}
+
+async function sendToActiveTab(msg, afterSend) {
+    const tab = await getActiveTab();
     if (!tab || !tab.id || !tab.url || !tab.url.startsWith('http')) return;
 
     chrome.tabs.sendMessage(tab.id, msg, async () => {
@@ -67,14 +83,18 @@ async function sendToActiveTab(msg) {
                     files: ['content.js']
                 });
                 setTimeout(() => {
-                    chrome.tabs.sendMessage(tab.id, msg, () => void chrome.runtime.lastError);
-                }, 120);
+                    chrome.tabs.sendMessage(tab.id, msg, () => {
+                        void chrome.runtime.lastError;
+                        if (afterSend) afterSend();
+                    });
+                }, 150);
             } catch (e) { }
+        } else if (afterSend) {
+            afterSend();
         }
     });
 }
 
-// Lit directement l'état en direct publié par l'iframe vidéo dans chrome.storage.local
 function pollVideoTimer() {
     chrome.storage.local.get(['ravenSubLiveStatus'], (res) => {
         if (chrome.runtime.lastError) return;
@@ -173,14 +193,16 @@ function updateOffset(delta, reset = false) {
     });
 }
 
-function refreshUI() {
+async function refreshUI() {
+    await getActiveTab();
     chrome.storage.local.get(
-        ['ravenSubLibrary', 'ravenSubActive', 'ravenSubOffsets', 'ravenSubPrefs'],
+        ['ravenSubLibrary', 'ravenSubActive', 'ravenSubOffsets', 'ravenSubPrefs', 'ravenSubPickers'],
         (res) => {
             const lib = res.ravenSubLibrary || {};
             const active = res.ravenSubActive || '';
             const offsets = res.ravenSubOffsets || {};
             const prefs = { ...DEFAULT_PREFS, ...(res.ravenSubPrefs || {}) };
+            const pickers = res.ravenSubPickers || {};
             const names = Object.keys(lib).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
             const activeIdx = names.indexOf(active);
 
@@ -188,11 +210,13 @@ function refreshUI() {
             epList.innerHTML = '';
 
             if (!names.length) {
+                pickerBox.style.display = 'none';
                 libActions.style.display = 'none';
                 offsetVal.textContent = '+0.0s';
                 offsetSub.textContent = 'Aucun épisode';
                 syncBadge.textContent = 'En attente de fichier';
             } else {
+                pickerBox.style.display = 'flex';
                 libActions.style.display = 'flex';
                 const off = active ? offsets[active] || 0 : 0;
                 offsetVal.textContent = `${off >= 0 ? '+' : ''}${off.toFixed(1)}s`;
@@ -252,6 +276,15 @@ function refreshUI() {
                 });
             }
 
+            const sitePicker = currentHostname ? pickers[currentHostname] : null;
+            if (sitePicker && sitePicker.selector) {
+                pickerInfo.innerHTML = `Cible mémorisée : <b>« ${(sitePicker.lastText || '').slice(0, 34)} »</b>`;
+                clearPickBtn.style.display = 'inline-block';
+            } else {
+                pickerInfo.textContent = 'Aucun élément ciblé sur ce site';
+                clearPickBtn.style.display = 'none';
+            }
+
             sizeRange.value = prefs.fontSize;
             sizeVal.textContent = `${prefs.fontSize}px`;
             posRange.value = prefs.bottomPct;
@@ -260,11 +293,56 @@ function refreshUI() {
             whiteBtn.classList.toggle('selected', prefs.color !== '#ffe600');
             yellowBtn.classList.toggle('selected', prefs.color === '#ffe600');
             bgCheck.checked = Boolean(prefs.bgBox);
-            autoNextCheck.checked = prefs.autoNext !== false;
+            autoNextCheck.checked = Boolean(prefs.autoNext);
             hudTimerCheck.checked = Boolean(prefs.showHudTimer);
         }
     );
 }
+
+// Active le pointeur uniquement sur le cadre principal (frameId: 0) puis ferme la popup
+pickElemBtn.onclick = async () => {
+    const tab = await getActiveTab();
+    if (!tab || !tab.id || !tab.url || !tab.url.startsWith('http')) {
+        status.textContent = 'Impossible sur cette page';
+        return;
+    }
+
+    const triggerPicker = () => {
+        chrome.tabs.sendMessage(tab.id, { type: 'START_ELEMENT_PICKER' }, { frameId: 0 }, () => {
+            void chrome.runtime.lastError;
+            setTimeout(() => window.close(), 80);
+        });
+    };
+
+    chrome.tabs.sendMessage(tab.id, { type: 'PING' }, { frameId: 0 }, async (res) => {
+        if (chrome.runtime.lastError || !res) {
+            try {
+                await chrome.scripting.executeScript({
+                    target: { tabId: tab.id, allFrames: true },
+                    files: ['content.js']
+                });
+                setTimeout(triggerPicker, 150);
+            } catch (e) {
+                status.textContent = 'Erreur d’injection sur cette page';
+            }
+        } else {
+            triggerPicker();
+        }
+    });
+};
+
+clearPickBtn.onclick = () => {
+    if (!currentHostname) return;
+    chrome.storage.local.get(['ravenSubPickers'], (res) => {
+        const pickers = res.ravenSubPickers || {};
+        delete pickers[currentHostname];
+        chrome.storage.local.set({ ravenSubPickers: pickers }, () => {
+            refreshUI();
+            sendToActiveTab({ type: 'SYNC_STATE' });
+            status.textContent = 'Cible supprimée pour ce site';
+        });
+    });
+};
 
 dropZone.onclick = () => fileInput.click();
 fileInput.onchange = (e) => importFiles(e.target.files);

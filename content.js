@@ -5,17 +5,14 @@
     let subs = [];
     let activeName = '';
     let offset = 0;
-    let prefs = { fontSize: 28, bottomPct: 10, color: '#ffffff', bgBox: false, autoNext: true, showHudTimer: false };
+    let prefs = { fontSize: 28, bottomPct: 10, color: '#ffffff', bgBox: false, autoNext: false, showHudTimer: false };
     let tempBannerUntil = 0;
     let tempBannerText = '';
-    let lastUrl = location.href.split('#')[0];
-    let lastTitle = document.title.trim();
-    let lastDomSignature = '';
-    let lastVideoSrc = '';
-    let autoNextTriggered = false;
     let lastPublishedAt = 0;
+    let pickerActive = false;
 
     const isTopFrame = window === window.top;
+    const siteHost = location.hostname;
 
     const wrapper = document.createElement('div');
     wrapper.id = 'ravensub-wrapper';
@@ -82,7 +79,7 @@
 
     function showTemp(msg) {
         tempBannerText = msg;
-        tempBannerUntil = Date.now() + 2600;
+        tempBannerUntil = Date.now() + 3000;
     }
 
     function parseTime(t) {
@@ -136,19 +133,188 @@
             .filter(Boolean);
     }
 
-    function getEpisodeDomSignature() {
-        const headings = Array.from(document.querySelectorAll('h1, h2, .active, [aria-current="true"]'))
-            .map((el) => el.textContent.trim())
-            .filter((t) => t.length > 0 && t.length < 120)
-            .slice(0, 6);
-        return headings.join('|');
+    // Génère un sélecteur CSS qui résiste aux classes dynamiques (ex: .active)
+    function buildCssSelector(el) {
+        if (!el || el.nodeType !== 1) return '';
+        if (el.id && !/^\d/.test(el.id) && document.querySelectorAll(`#${CSS.escape(el.id)}`).length === 1) {
+            return `#${CSS.escape(el.id)}`;
+        }
+
+        const path = [];
+        let current = el;
+        while (current && current.nodeType === 1 && current !== document.body && current !== document.documentElement) {
+            let selector = current.tagName.toLowerCase();
+            if (current.id && !/^\d/.test(current.id)) {
+                selector += `#${CSS.escape(current.id)}`;
+                path.unshift(selector);
+                break;
+            }
+
+            // Conserve uniquement les classes structurelles (ignore active/selected/hover)
+            const stableClasses = Array.from(current.classList || []).filter(
+                (c) => c.length > 1 && !/^(active|selected|current|focus|hover|open|show|is-)/i.test(c)
+            );
+            if (stableClasses.length > 0 && stableClasses.length <= 2) {
+                const classSel = `${selector}.${stableClasses.map((c) => CSS.escape(c)).join('.')}`;
+                if (document.querySelectorAll(classSel).length === 1) {
+                    path.unshift(classSel);
+                    break;
+                }
+            }
+
+            const siblings = current.parentElement
+                ? Array.from(current.parentElement.children).filter((c) => c.tagName === current.tagName)
+                : [];
+            if (siblings.length > 1) {
+                const idx = siblings.indexOf(current) + 1;
+                selector += `:nth-of-type(${idx})`;
+            }
+            path.unshift(selector);
+            current = current.parentElement;
+        }
+        return path.join(' > ');
     }
 
-    function switchToNextEpisode(reason) {
+    function extractCleanText(el) {
+        if (!el) return '';
+        return (el.innerText || el.textContent || el.value || '').replace(/\s+/g, ' ').trim();
+    }
+
+    let hoverBox = null;
+    let pickerBanner = null;
+    let hoveredElement = null;
+
+    function stopElementPicker() {
+        pickerActive = false;
+        hoveredElement = null;
+        if (hoverBox) { hoverBox.remove(); hoverBox = null; }
+        if (pickerBanner) { pickerBanner.remove(); pickerBanner = null; }
+        document.removeEventListener('mousemove', onPickerMove, true);
+        document.removeEventListener('mousedown', blockEvent, true);
+        document.removeEventListener('mouseup', blockEvent, true);
+        document.removeEventListener('click', onPickerClick, true);
+        document.removeEventListener('keydown', onPickerKey, true);
+    }
+
+    function blockEvent(e) {
+        if (!pickerActive) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+    }
+
+    function onPickerMove(e) {
+        if (!pickerActive || !hoverBox) return;
+        const el = document.elementFromPoint(e.clientX, e.clientY);
+        if (!el || el === hoverBox || el === pickerBanner || wrapper.contains(el)) return;
+        hoveredElement = el;
+        const rect = el.getBoundingClientRect();
+        Object.assign(hoverBox.style, {
+            display: 'block',
+            top: `${rect.top}px`,
+            left: `${rect.left}px`,
+            width: `${rect.width}px`,
+            height: `${rect.height}px`
+        });
+        const preview = extractCleanText(el).slice(0, 35);
+        if (pickerBanner) {
+            pickerBanner.textContent = preview
+                ? `🎯 Cible : « ${preview} » — Clique pour valider (Échap = annuler)`
+                : '🎯 Survole le texte ou numéro de l’épisode (Échap = annuler)';
+        }
+    }
+
+    function onPickerKey(e) {
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            stopElementPicker();
+            showTemp('Pointeur annulé');
+        }
+    }
+
+    function onPickerClick(e) {
+        if (!pickerActive) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+
+        const targetEl = hoveredElement || document.elementFromPoint(e.clientX, e.clientY);
+        stopElementPicker();
+        if (!targetEl) return;
+
+        const selector = buildCssSelector(targetEl);
+        const textValue = extractCleanText(targetEl);
+        if (!selector || !textValue) {
+            showTemp('Élément vide : clique sur un texte d’épisode');
+            return;
+        }
+
+        chrome.storage.local.get(['ravenSubPickers', 'ravenSubPrefs'], (res) => {
+            const pickers = res.ravenSubPickers || {};
+            const updatedPrefs = { ...prefs, ...(res.ravenSubPrefs || {}), autoNext: true };
+            pickers[siteHost] = { selector, lastText: textValue };
+            prefs = updatedPrefs;
+
+            chrome.storage.local.set({ ravenSubPickers: pickers, ravenSubPrefs: updatedPrefs }, () => {
+                showTemp(`Cible mémorisée : « ${textValue.slice(0, 34)} »`);
+            });
+        });
+    }
+
+    function startElementPicker() {
+        if (!isTopFrame) return;
+        stopElementPicker();
+        pickerActive = true;
+
+        hoverBox = document.createElement('div');
+        Object.assign(hoverBox.style, {
+            position: 'fixed',
+            zIndex: '2147483646',
+            pointerEvents: 'none',
+            border: '2px solid #38d9f5',
+            background: 'rgba(56, 217, 245, 0.22)',
+            borderRadius: '4px',
+            boxShadow: '0 0 14px rgba(56, 217, 245, 0.6)',
+            display: 'none',
+            transition: 'all 0.05s ease-out'
+        });
+
+        pickerBanner = document.createElement('div');
+        Object.assign(pickerBanner.style, {
+            position: 'fixed',
+            top: '16px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: '2147483647',
+            background: '#0d1822',
+            border: '1.5px solid #38d9f5',
+            color: '#e6f4fc',
+            padding: '8px 18px',
+            borderRadius: '99px',
+            fontFamily: 'Segoe UI, sans-serif',
+            fontSize: '13px',
+            fontWeight: '600',
+            boxShadow: '0 6px 24px rgba(0,0,0,0.7)',
+            pointerEvents: 'none',
+            whiteSpace: 'nowrap'
+        });
+        pickerBanner.textContent = '🎯 Clique sur le texte ou numéro de l’épisode (Échap = annuler)';
+
+        document.documentElement.appendChild(hoverBox);
+        document.documentElement.appendChild(pickerBanner);
+
+        document.addEventListener('mousemove', onPickerMove, true);
+        document.addEventListener('mousedown', blockEvent, true);
+        document.addEventListener('mouseup', blockEvent, true);
+        document.addEventListener('click', onPickerClick, true);
+        document.addEventListener('keydown', onPickerKey, true);
+    }
+
+    function switchToNextEpisode(newTextLabel) {
         chrome.storage.local.get(['ravenSubLibrary', 'ravenSubActive', 'ravenSubPrefs', 'ravenSubLastSwitch'], (res) => {
             if (chrome.runtime.lastError) return;
             const now = Date.now();
-            if (res.ravenSubLastSwitch && now - res.ravenSubLastSwitch < 4000) return;
+            if (res.ravenSubLastSwitch && now - res.ravenSubLastSwitch < 3000) return;
 
             const p = { ...prefs, ...(res.ravenSubPrefs || {}) };
             const current = res.ravenSubActive || activeName;
@@ -160,7 +326,36 @@
             if (idx !== -1 && idx + 1 < names.length) {
                 const nextEp = names[idx + 1];
                 chrome.storage.local.set({ ravenSubActive: nextEp, ravenSubLastSwitch: now }, () => {
-                    showTemp(`Épisode suivant (${reason}) : ${nextEp.replace(/\.(srt|vtt|ass|ssa)$/i, '')}`);
+                    showTemp(`Épisode suivant (${newTextLabel.slice(0, 22)}) → ${nextEp.replace(/\.(srt|vtt|ass|ssa)$/i, '')}`);
+                });
+            }
+        });
+    }
+
+    function checkPickedElementChange() {
+        if (!isTopFrame) return;
+        chrome.storage.local.get(['ravenSubPickers', 'ravenSubPrefs'], (res) => {
+            if (chrome.runtime.lastError) return;
+            const p = { ...prefs, ...(res.ravenSubPrefs || {}) };
+            if (!p.autoNext) return;
+
+            const pickers = res.ravenSubPickers || {};
+            const siteData = pickers[siteHost];
+            if (!siteData || !siteData.selector) return;
+
+            let el = null;
+            try {
+                el = document.querySelector(siteData.selector);
+            } catch (e) {
+                return;
+            }
+            if (!el) return;
+
+            const currentText = extractCleanText(el);
+            if (currentText && siteData.lastText && currentText !== siteData.lastText) {
+                pickers[siteHost] = { selector: siteData.selector, lastText: currentText };
+                chrome.storage.local.set({ ravenSubPickers: pickers }, () => {
+                    switchToNextEpisode(currentText);
                 });
             }
         });
@@ -181,7 +376,6 @@
                     activeName = active;
                     subs = parseSubtitles(lib[active], active);
                     offset = offsets[active] || 0;
-                    if (changedFile) autoNextTriggered = false;
                     if (announce || changedFile) {
                         showTemp(`RavenSub : ${active.replace(/\.(srt|vtt|ass|ssa)$/i, '').slice(0, 42)}`);
                     }
@@ -193,37 +387,6 @@
                 applyVisualPrefs();
             }
         );
-    }
-
-    if (isTopFrame) {
-        chrome.storage.local.get(['ravenSubLastUrl', 'ravenSubLastTitle', 'ravenSubActive', 'ravenSubPrefs'], (res) => {
-            if (chrome.runtime.lastError) return;
-            const currentUrl = location.href.split('#')[0];
-            const currentTitle = document.title.trim();
-            const prevUrl = res.ravenSubLastUrl || '';
-            const prevTitle = res.ravenSubLastTitle || '';
-            const p = { ...prefs, ...(res.ravenSubPrefs || {}) };
-
-            if (res.ravenSubActive && p.autoNext) {
-                const urlChanged = prevUrl && prevUrl !== currentUrl;
-                const titleChanged = prevTitle && currentTitle && prevTitle !== currentTitle;
-                try {
-                    if ((urlChanged || titleChanged) && new URL(prevUrl || currentUrl).hostname === new URL(currentUrl).hostname) {
-                        switchToNextEpisode('nouvelle page');
-                    }
-                } catch (e) { }
-            }
-            chrome.storage.local.set({ ravenSubLastUrl: currentUrl, ravenSubLastTitle: currentTitle });
-        });
-
-        window.addEventListener('popstate', () => {
-            const currentUrl = location.href.split('#')[0];
-            if (currentUrl !== lastUrl) {
-                lastUrl = currentUrl;
-                chrome.storage.local.set({ ravenSubLastUrl: currentUrl });
-                switchToNextEpisode('navigation');
-            }
-        });
     }
 
     document.addEventListener('dragover', (e) => {
@@ -254,7 +417,7 @@
     });
 
     document.addEventListener('keydown', (e) => {
-        if (!subs.length) return;
+        if (pickerActive || !subs.length) return;
         const tag = (e.target && e.target.tagName) || '';
         if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target.isContentEditable) return;
 
@@ -287,8 +450,15 @@
         }
     });
 
-    chrome.runtime.onMessage.addListener((msg) => {
-        if (msg.type === 'SYNC_STATE') syncState(false);
+    chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+        if (msg.type === 'PING') {
+            sendResponse({ ok: true });
+        } else if (msg.type === 'SYNC_STATE') {
+            syncState(false);
+        } else if (msg.type === 'START_ELEMENT_PICKER') {
+            startElementPicker();
+            sendResponse({ started: true });
+        }
     });
 
     chrome.storage.onChanged.addListener((changes) => {
@@ -310,28 +480,8 @@
     function renderLoop() {
         frameCounter++;
 
-        if (isTopFrame) {
-            const currentUrl = location.href.split('#')[0];
-            if (currentUrl !== lastUrl) {
-                lastUrl = currentUrl;
-                chrome.storage.local.set({ ravenSubLastUrl: currentUrl });
-                switchToNextEpisode('navigation');
-            }
-
-            const currentTitle = document.title.trim();
-            if (currentTitle && currentTitle !== lastTitle) {
-                lastTitle = currentTitle;
-                chrome.storage.local.set({ ravenSubLastTitle: currentTitle });
-                switchToNextEpisode('changement de titre');
-            }
-
-            if (frameCounter % 60 === 0) {
-                const sig = getEpisodeDomSignature();
-                if (sig && lastDomSignature && sig !== lastDomSignature) {
-                    switchToNextEpisode('changement d’épisode');
-                }
-                if (sig) lastDomSignature = sig;
-            }
+        if (isTopFrame && frameCounter % 50 === 0) {
+            checkPickedElementChange();
         }
 
         const videos = findAllVideos();
@@ -340,18 +490,6 @@
         if (video) {
             const target = document.fullscreenElement || document.body || document.documentElement;
             if (target && !target.contains(wrapper)) target.appendChild(wrapper);
-
-            const currentSrc = video.currentSrc || video.src || '';
-            if (currentSrc && lastVideoSrc && currentSrc !== lastVideoSrc) {
-                switchToNextEpisode('nouvelle vidéo');
-            }
-            if (currentSrc) lastVideoSrc = currentSrc;
-
-            const nearEnd = video.duration > 30 && video.currentTime >= video.duration - 1.5;
-            if ((video.ended || nearEnd) && !autoNextTriggered) {
-                autoNextTriggered = true;
-                switchToNextEpisode('fin vidéo');
-            }
 
             const t = video.currentTime + offset;
             const current = subs.length ? subs.find((s) => t >= s.start && t <= s.end) : null;
@@ -395,5 +533,6 @@
     }
 
     syncState(false);
+    if (isTopFrame) setTimeout(checkPickedElementChange, 600);
     requestAnimationFrame(renderLoop);
 })();

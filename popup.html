@@ -20,7 +20,6 @@
             user-select: none;
         }
 
-        /* En-tête */
         .header {
             display: flex;
             align-items: center;
@@ -107,7 +106,6 @@
             font-size: 10.5px;
         }
 
-        /* Cartes vitrées */
         .card {
             background: rgba(18, 30, 42, 0.72);
             border: 1px solid rgba(112, 165, 204, 0.16);
@@ -136,7 +134,6 @@
             color: #6e889e;
         }
 
-        /* Live Sync Timer */
         .timer-display {
             text-align: center;
             font-variant-numeric: tabular-nums;
@@ -157,7 +154,6 @@
             margin-left: 4px;
         }
 
-        /* Onde / barre de progression */
         .wave-track {
             position: relative;
             height: 18px;
@@ -199,7 +195,6 @@
             border-radius: 2px;
         }
 
-        /* Aperçu sous-titre en direct */
         .live-preview {
             background: rgba(10, 17, 24, 0.85);
             border: 1px solid rgba(112, 165, 204, 0.16);
@@ -219,7 +214,6 @@
             white-space: nowrap;
         }
 
-        /* Contrôles de timing */
         .timing-row {
             display: flex;
             align-items: center;
@@ -272,7 +266,6 @@
             color: #2ee59d;
         }
 
-        /* Bibliothèque & Liste des épisodes */
         #dropZone {
             border: 1.5px dashed rgba(56, 217, 245, 0.35);
             border-radius: 8px;
@@ -294,7 +287,7 @@
         }
 
         .ep-list {
-            max-height: 132px;
+            max-height: 124px;
             overflow-y: auto;
             display: flex;
             flex-direction: column;
@@ -388,6 +381,37 @@
             border: none;
         }
 
+        /* Pointeur d'épisode */
+        .picker-box {
+            margin-top: 8px;
+            padding: 7px 8px;
+            border-radius: 8px;
+            background: rgba(10, 18, 26, 0.75);
+            border: 1px solid rgba(112, 165, 204, 0.15);
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .picker-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .picker-info {
+            font-size: 10px;
+            color: #8ba6bc;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .picker-info b {
+            color: #38d9f5;
+        }
+
         .lib-actions {
             display: flex;
             justify-content: space-between;
@@ -406,7 +430,6 @@
             border-color: #f87171;
         }
 
-        /* Ajustements visuels */
         .grid-2 {
             display: grid;
             grid-template-columns: 1fr 1fr;
@@ -476,7 +499,6 @@
             cursor: pointer;
         }
 
-        /* Pied de page */
         .footer {
             display: flex;
             justify-content: space-between;
@@ -485,18 +507,11 @@
             color: #6b8499;
             padding: 0 2px;
         }
-
-        .footer-toggles {
-            display: flex;
-            gap: 8px;
-            align-items: center;
-        }
     </style>
 </head>
 
 <body>
 
-    <!-- En-tête -->
     <div class="header">
         <div class="brand">
             <div class="brand-icon"><img src="icon.png" alt="RavenSub"></div>
@@ -509,7 +524,7 @@
                 </div>
             </div>
         </div>
-        <span class="version-badge">v2.0</span>
+        <span class="version-badge">v2.1</span>
     </div>
 
     <!-- Carte 1 : Live Sync Timer -->
@@ -541,11 +556,11 @@
                 <div class="offset-val" id="offsetVal">+0.0s</div>
                 <div class="offset-sub" id="offsetSub">✓ Synchronisé</div>
             </div>
-            <button id="nextEpBtnTop" title="Passer à l'épisode suivant">⏭ Suivant</button>
+            <button id="nextEpBtnTop" title="Passer au fichier suivant">⏭ Suivant</button>
         </div>
     </div>
 
-    <!-- Carte 2 : Bibliothèque de Saison -->
+    <!-- Carte 2 : Bibliothèque de Saison & Pointeur -->
     <div class="card">
         <div class="card-header">
             <span class="card-title">Bibliothèque de Saison</span>
@@ -557,11 +572,24 @@
 
         <div class="ep-list" id="epList"></div>
 
+        <div class="picker-box" id="pickerBox" style="display:none">
+            <div class="picker-top">
+                <label class="check-label">
+                    <input type="checkbox" id="autoNextCheck">
+                    <span>Auto-épisode suivant</span>
+                </label>
+                <div class="btn-group">
+                    <button id="pickElemBtn" class="active-btn"
+                        title="Cliquer sur le titre/numéro de l'épisode sur la page web">🎯 Cibler l'épisode</button>
+                    <button id="clearPickBtn" class="btn-danger" style="display:none"
+                        title="Effacer l'élément ciblé">✕</button>
+                </div>
+            </div>
+            <div class="picker-info" id="pickerInfo">Aucun élément ciblé sur ce site</div>
+        </div>
+
         <div class="lib-actions" id="libActions" style="display:none">
-            <label class="check-label">
-                <input type="checkbox" id="autoNextCheck" checked>
-                <span>Auto-épisode suivant</span>
-            </label>
+            <span style="font-size:10px; color:#6e889e;">Clique sur un épisode pour l'activer</span>
             <button id="delAllBtn" class="btn-danger">🗑 Tout vider</button>
         </div>
     </div>
@@ -597,15 +625,12 @@
         </div>
     </div>
 
-    <!-- Pied de page -->
     <div class="footer">
         <span id="status">Prêt</span>
-        <div class="footer-toggles">
-            <label class="check-label" title="Afficher un petit timer discret sous les sous-titres sur la vidéo">
-                <input type="checkbox" id="hudTimerCheck">
-                <span>Timer HUD vidéo</span>
-            </label>
-        </div>
+        <label class="check-label" title="Afficher un petit timer discret sous les sous-titres sur la vidéo">
+            <input type="checkbox" id="hudTimerCheck">
+            <span>Timer HUD vidéo</span>
+        </label>
     </div>
 
     <script src="popup.js"></script>
