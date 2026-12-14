@@ -9,7 +9,14 @@
     let tempBannerUntil = 0;
     let tempBannerText = '';
     let lastPublishedAt = 0;
+    let lastPublishedPaused = null;
     let pickerActive = false;
+
+    // Caches de performance
+    let cachedVideo = null;
+    let lastVideoScanAt = 0;
+    let lastSubIdx = 0;
+    let lastHudSecond = -1;
 
     const isTopFrame = window === window.top;
     const siteHost = location.hostname;
@@ -72,14 +79,16 @@
 
     function setPausedVisualState(paused) {
         if (paused) {
-            wrapper.setAttribute('hidden', 'true');
-            wrapper.style.setProperty('display', 'none', 'important');
-            wrapper.style.setProperty('visibility', 'hidden', 'important');
-            wrapper.style.setProperty('opacity', '0', 'important');
-            overlay.innerText = '';
-            overlay.style.backgroundColor = 'transparent';
-            hudBadge.style.display = 'none';
-        } else {
+            if (!wrapper.hasAttribute('hidden')) {
+                wrapper.setAttribute('hidden', 'true');
+                wrapper.style.setProperty('display', 'none', 'important');
+                wrapper.style.setProperty('visibility', 'hidden', 'important');
+                wrapper.style.setProperty('opacity', '0', 'important');
+                overlay.innerText = '';
+                overlay.style.backgroundColor = 'transparent';
+                hudBadge.style.display = 'none';
+            }
+        } else if (wrapper.hasAttribute('hidden')) {
             wrapper.removeAttribute('hidden');
             wrapper.style.setProperty('display', 'flex', 'important');
             wrapper.style.setProperty('visibility', 'visible', 'important');
@@ -153,6 +162,44 @@
                 return content ? { start: parseTime(times[0]), end: parseTime(times[1]), text: content } : null;
             })
             .filter(Boolean);
+    }
+
+    // Recherche O(1) amortie : vérifie d'abord la réplique courante et la suivante avant de rebasculer sur une recherche binaire
+    function findActiveSubtitle(t) {
+        const len = subs.length;
+        if (!len) return '';
+
+        if (lastSubIdx >= 0 && lastSubIdx < len) {
+            const cur = subs[lastSubIdx];
+            if (t >= cur.start && t <= cur.end) return cur.text;
+
+            if (lastSubIdx + 1 < len) {
+                const next = subs[lastSubIdx + 1];
+                if (t > cur.end && t < next.start) return '';
+                if (t >= next.start && t <= next.end) {
+                    lastSubIdx++;
+                    return next.text;
+                }
+            }
+        }
+
+        // Recherche binaire si l'utilisateur a avancé/reculé dans la barre de temps
+        let lo = 0;
+        let hi = len - 1;
+        while (lo <= hi) {
+            const mid = (lo + hi) >>> 1;
+            const s = subs[mid];
+            if (t < s.start) {
+                hi = mid - 1;
+            } else if (t > s.end) {
+                lo = mid + 1;
+            } else {
+                lastSubIdx = mid;
+                return s.text;
+            }
+        }
+        lastSubIdx = Math.max(0, Math.min(len - 1, lo));
+        return '';
     }
 
     function buildCssSelector(el) {
@@ -405,12 +452,14 @@
                     activeName = active;
                     subs = parseSubtitles(lib[active], active);
                     offset = offsets[active] || 0;
+                    lastSubIdx = 0;
                     if (announce || changedFile || (!wasEnabled && nowEnabled)) {
                         showTemp(`RavenSub : ${active.replace(/\.(srt|vtt|ass|ssa)$/i, '').slice(0, 42)}`);
                     }
                 } else {
                     activeName = '';
                     subs = [];
+                    lastSubIdx = 0;
                     overlay.innerText = '';
                 }
                 applyVisualPrefs();
@@ -504,12 +553,36 @@
         syncState(false);
     });
 
-    function findAllVideos(root = document) {
-        const found = Array.from(root.querySelectorAll('video'));
-        for (const el of root.querySelectorAll('*')) {
-            if (el.shadowRoot) found.push(...findAllVideos(el.shadowRoot));
+    // Recherche légère : direct querySelector('video') d'abord, Shadow DOM seulement toutes les 2s si introuvable
+    function getActiveVideo(now) {
+        if (cachedVideo && cachedVideo.isConnected && cachedVideo.readyState > 0) {
+            return cachedVideo;
         }
-        return found;
+
+        const direct = document.querySelector('video');
+        if (direct) {
+            cachedVideo = direct;
+            return direct;
+        }
+
+        if (now - lastVideoScanAt < 2000) return null;
+        lastVideoScanAt = now;
+
+        const stack = [document.body || document.documentElement];
+        while (stack.length) {
+            const node = stack.pop();
+            if (!node) continue;
+            if (node.tagName === 'VIDEO') {
+                cachedVideo = node;
+                return node;
+            }
+            if (node.shadowRoot) stack.push(node.shadowRoot);
+            const children = node.children;
+            if (children) {
+                for (let i = 0; i < children.length; i++) stack.push(children[i]);
+            }
+        }
+        return null;
     }
 
     let frameCounter = 0;
@@ -527,8 +600,8 @@
             checkPickedElementChange();
         }
 
-        const videos = findAllVideos();
-        const video = videos.find((v) => !v.paused && v.readyState > 0) || videos[0];
+        const now = Date.now();
+        const video = getActiveVideo(now);
 
         if (video) {
             const target = document.fullscreenElement || document.body || document.documentElement;
@@ -536,12 +609,13 @@
             setPausedVisualState(false);
 
             const t = video.currentTime + offset;
-            const current = subs.length ? subs.find((s) => t >= s.start && t <= s.end) : null;
-            const activeSubText = current ? current.text : '';
+            const activeSubText = findActiveSubtitle(t);
 
-            const now = Date.now();
-            if (now - lastPublishedAt >= 150) {
+            // Publie l'état toutes les 180ms en lecture, ou toutes les 1000ms si en pause
+            const publishInterval = video.paused && lastPublishedPaused === true ? 1000 : 180;
+            if (now - lastPublishedAt >= publishInterval) {
                 lastPublishedAt = now;
+                lastPublishedPaused = video.paused;
                 chrome.storage.local.set({
                     ravenSubLiveStatus: {
                         hasVideo: true,
@@ -555,20 +629,22 @@
                 });
             }
 
-            if (now < tempBannerUntil) {
-                overlay.innerText = tempBannerText;
-            } else if (overlay.innerText !== activeSubText) {
-                overlay.innerText = activeSubText;
+            const displayText = now < tempBannerUntil ? tempBannerText : activeSubText;
+            if (overlay.innerText !== displayText) {
+                overlay.innerText = displayText;
+                overlay.style.backgroundColor =
+                    prefs.bgBox && displayText ? 'rgba(0, 0, 0, 0.78)' : 'transparent';
             }
 
-            overlay.style.backgroundColor =
-                prefs.bgBox && overlay.innerText ? 'rgba(0, 0, 0, 0.78)' : 'transparent';
-
             if (prefs.showHudTimer) {
-                hudBadge.style.display = 'block';
-                const sign = offset >= 0 ? '+' : '';
-                hudBadge.textContent = `RavenSub • ${formatHudTime(video.currentTime)} (${sign}${offset.toFixed(1)}s)`;
-            } else {
+                const currentSec = Math.floor(video.currentTime);
+                if (currentSec !== lastHudSecond) {
+                    lastHudSecond = currentSec;
+                    const sign = offset >= 0 ? '+' : '';
+                    hudBadge.textContent = `RavenSub • ${formatHudTime(video.currentTime)} (${sign}${offset.toFixed(1)}s)`;
+                }
+                if (hudBadge.style.display !== 'block') hudBadge.style.display = 'block';
+            } else if (hudBadge.style.display !== 'none') {
                 hudBadge.style.display = 'none';
             }
         }

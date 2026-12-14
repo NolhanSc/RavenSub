@@ -48,11 +48,13 @@ let isExtensionEnabled = true;
 
 (function buildWaveBars() {
     const heights = [30, 55, 80, 45, 95, 60, 40, 85, 100, 50, 35, 75, 90, 45, 65, 85, 40, 70, 95, 55, 35, 80, 60, 45, 90, 70, 40, 65, 85, 50, 35, 75, 60, 45, 80, 40];
+    const frag = document.createDocumentFragment();
     heights.forEach((h) => {
         const bar = document.createElement('span');
         bar.style.height = `${h}%`;
-        waveBars.appendChild(bar);
+        frag.appendChild(bar);
     });
+    waveBars.appendChild(frag);
 })();
 
 function formatHMS(sec, withMs = false) {
@@ -76,20 +78,9 @@ async function getActiveTab() {
     return tab;
 }
 
-// Envoie le message à TOUS les frames (top + iframes vidéo) et force l'injection si besoin
 async function broadcastToAllFrames(msg) {
     const tab = await getActiveTab();
     if (!tab || !tab.id || !tab.url || !tab.url.startsWith('http')) return;
-
-    try {
-        const frames = await chrome.webNavigation?.getAllFrames?.({ tabId: tab.id });
-        if (frames && frames.length) {
-            frames.forEach((f) => {
-                chrome.tabs.sendMessage(tab.id, msg, { frameId: f.frameId }, () => void chrome.runtime.lastError);
-            });
-            return;
-        }
-    } catch (e) { }
 
     chrome.tabs.sendMessage(tab.id, msg, async () => {
         if (chrome.runtime.lastError) {
@@ -106,7 +97,7 @@ async function broadcastToAllFrames(msg) {
     });
 }
 
-function pollVideoTimer() {
+function renderLiveStatus(info) {
     if (!isExtensionEnabled) {
         connDot.className = 'dot paused';
         connText.textContent = 'EXTENSION EN PAUSE';
@@ -115,35 +106,40 @@ function pollVideoTimer() {
         return;
     }
 
+    const isFresh = info && info.hasVideo && Date.now() - (info.updatedAt || 0) < 3000;
+    if (!isFresh) {
+        connDot.className = 'dot';
+        connText.textContent = 'Aucune vidéo en lecture';
+        return;
+    }
+
+    connDot.className = 'dot active';
+    connText.textContent = info.paused ? 'LECTEUR EN PAUSE' : 'SYNC EN COURS • Lecteur actif';
+    timerCurrent.textContent = formatHMS(info.currentTime, true);
+    timerTotal.textContent = `/ ${formatHMS(info.duration, false)}`;
+
+    const pct = info.duration > 0 ? Math.min(100, Math.max(0, (info.currentTime / info.duration) * 100)) : 0;
+    waveProgress.style.width = `${pct.toFixed(1)}%`;
+
+    if (info.currentSub) {
+        livePreview.textContent = `« ${info.currentSub.replace(/\n/g, ' ')} »`;
+        livePreview.style.color = '#ffffff';
+    } else {
+        livePreview.textContent = info.subCount > 0 ? '« ...silence / dialogue en attente... »' : '« Aucun fichier sous-titre actif »';
+        livePreview.style.color = '#6e889e';
+    }
+
+    const activeTimeTag = document.getElementById('activeEpTime');
+    if (activeTimeTag) activeTimeTag.textContent = `▶ ${formatHMS(info.currentTime, false)}`;
+}
+
+function pollVideoTimer() {
+    if (!isExtensionEnabled) {
+        renderLiveStatus(null);
+        return;
+    }
     chrome.storage.local.get(['ravenSubLiveStatus'], (res) => {
-        if (chrome.runtime.lastError) return;
-        const info = res.ravenSubLiveStatus;
-        const isFresh = info && info.hasVideo && Date.now() - (info.updatedAt || 0) < 2500;
-
-        if (!isFresh) {
-            connDot.className = 'dot';
-            connText.textContent = 'Aucune vidéo en lecture';
-            return;
-        }
-
-        connDot.className = 'dot active';
-        connText.textContent = info.paused ? 'LECTEUR EN PAUSE' : 'SYNC EN COURS • Lecteur actif';
-        timerCurrent.textContent = formatHMS(info.currentTime, true);
-        timerTotal.textContent = `/ ${formatHMS(info.duration, false)}`;
-
-        const pct = info.duration > 0 ? Math.min(100, Math.max(0, (info.currentTime / info.duration) * 100)) : 0;
-        waveProgress.style.width = `${pct.toFixed(1)}%`;
-
-        if (info.currentSub) {
-            livePreview.textContent = `« ${info.currentSub.replace(/\n/g, ' ')} »`;
-            livePreview.style.color = '#ffffff';
-        } else {
-            livePreview.textContent = info.subCount > 0 ? '« ...silence / dialogue en attente... »' : '« Aucun fichier sous-titre actif »';
-            livePreview.style.color = '#6e889e';
-        }
-
-        const activeTimeTag = document.getElementById('activeEpTime');
-        if (activeTimeTag) activeTimeTag.textContent = `▶ ${formatHMS(info.currentTime, false)}`;
+        if (!chrome.runtime.lastError) renderLiveStatus(res.ravenSubLiveStatus);
     });
 }
 
@@ -249,6 +245,7 @@ async function refreshUI() {
                     ? `Synchronisé • Écart ${off >= 0 ? '+' : ''}${off.toFixed(1)}s`
                     : 'Tracking & affichage en pause';
 
+                const frag = document.createDocumentFragment();
                 names.forEach((name, idx) => {
                     const item = document.createElement('div');
                     item.className = `ep-item${name === active ? ' active' : ''}`;
@@ -298,8 +295,9 @@ async function refreshUI() {
                     item.appendChild(titleEl);
                     item.appendChild(tag);
                     item.appendChild(delBtn);
-                    epList.appendChild(item);
+                    frag.appendChild(item);
                 });
+                epList.appendChild(frag);
             }
 
             const sitePicker = currentHostname ? pickers[currentHostname] : null;
@@ -324,6 +322,12 @@ async function refreshUI() {
         }
     );
 }
+
+chrome.storage.onChanged.addListener((changes) => {
+    if (changes.ravenSubLiveStatus && changes.ravenSubLiveStatus.newValue) {
+        renderLiveStatus(changes.ravenSubLiveStatus.newValue);
+    }
+});
 
 masterToggleBtn.onclick = () => {
     const nextEnabled = !isExtensionEnabled;
@@ -436,4 +440,4 @@ hudTimerCheck.onchange = () => updatePrefs((p) => (p.showHudTimer = hudTimerChec
 broadcastToAllFrames({ type: 'SYNC_STATE' });
 refreshUI();
 pollVideoTimer();
-setInterval(pollVideoTimer, 150);
+setInterval(pollVideoTimer, 500);
