@@ -1,3 +1,6 @@
+const masterToggleBtn = document.getElementById('masterToggleBtn');
+const masterToggleLabel = document.getElementById('masterToggleLabel');
+
 const dropZone = document.getElementById('dropZone');
 const fileInput = document.getElementById('fileInput');
 const epList = document.getElementById('epList');
@@ -31,6 +34,7 @@ const autoNextCheck = document.getElementById('autoNextCheck');
 const hudTimerCheck = document.getElementById('hudTimerCheck');
 
 const DEFAULT_PREFS = {
+    enabled: true,
     fontSize: 28,
     bottomPct: 10,
     color: '#ffffff',
@@ -40,6 +44,7 @@ const DEFAULT_PREFS = {
 };
 
 let currentHostname = '';
+let isExtensionEnabled = true;
 
 (function buildWaveBars() {
     const heights = [30, 55, 80, 45, 95, 60, 40, 85, 100, 50, 35, 75, 90, 45, 65, 85, 40, 70, 95, 55, 35, 80, 60, 45, 90, 70, 40, 65, 85, 50, 35, 75, 60, 45, 80, 40];
@@ -71,9 +76,20 @@ async function getActiveTab() {
     return tab;
 }
 
-async function sendToActiveTab(msg, afterSend) {
+// Envoie le message à TOUS les frames (top + iframes vidéo) et force l'injection si besoin
+async function broadcastToAllFrames(msg) {
     const tab = await getActiveTab();
     if (!tab || !tab.id || !tab.url || !tab.url.startsWith('http')) return;
+
+    try {
+        const frames = await chrome.webNavigation?.getAllFrames?.({ tabId: tab.id });
+        if (frames && frames.length) {
+            frames.forEach((f) => {
+                chrome.tabs.sendMessage(tab.id, msg, { frameId: f.frameId }, () => void chrome.runtime.lastError);
+            });
+            return;
+        }
+    } catch (e) { }
 
     chrome.tabs.sendMessage(tab.id, msg, async () => {
         if (chrome.runtime.lastError) {
@@ -83,31 +99,34 @@ async function sendToActiveTab(msg, afterSend) {
                     files: ['content.js']
                 });
                 setTimeout(() => {
-                    chrome.tabs.sendMessage(tab.id, msg, () => {
-                        void chrome.runtime.lastError;
-                        if (afterSend) afterSend();
-                    });
-                }, 150);
+                    chrome.tabs.sendMessage(tab.id, msg, () => void chrome.runtime.lastError);
+                }, 120);
             } catch (e) { }
-        } else if (afterSend) {
-            afterSend();
         }
     });
 }
 
 function pollVideoTimer() {
+    if (!isExtensionEnabled) {
+        connDot.className = 'dot paused';
+        connText.textContent = 'EXTENSION EN PAUSE';
+        livePreview.textContent = '« RavenSub est en pause — données conservées »';
+        livePreview.style.color = '#fbbf24';
+        return;
+    }
+
     chrome.storage.local.get(['ravenSubLiveStatus'], (res) => {
         if (chrome.runtime.lastError) return;
         const info = res.ravenSubLiveStatus;
         const isFresh = info && info.hasVideo && Date.now() - (info.updatedAt || 0) < 2500;
 
         if (!isFresh) {
-            connDot.classList.remove('active');
+            connDot.className = 'dot';
             connText.textContent = 'Aucune vidéo en lecture';
             return;
         }
 
-        connDot.classList.add('active');
+        connDot.className = 'dot active';
         connText.textContent = info.paused ? 'LECTEUR EN PAUSE' : 'SYNC EN COURS • Lecteur actif';
         timerCurrent.textContent = formatHMS(info.currentTime, true);
         timerTotal.textContent = `/ ${formatHMS(info.duration, false)}`;
@@ -157,7 +176,7 @@ async function importFiles(fileList) {
 
         chrome.storage.local.set(updates, () => {
             refreshUI();
-            sendToActiveTab({ type: 'SYNC_STATE' });
+            broadcastToAllFrames({ type: 'SYNC_STATE' });
             status.textContent = `${files.length} fichier(s) importé(s)`;
         });
     });
@@ -169,7 +188,7 @@ function updatePrefs(updater, label) {
         updater(prefs);
         chrome.storage.local.set({ ravenSubPrefs: prefs }, () => {
             refreshUI();
-            sendToActiveTab({ type: 'SYNC_STATE' });
+            broadcastToAllFrames({ type: 'SYNC_STATE' });
             if (label) status.textContent = label;
         });
     });
@@ -187,7 +206,7 @@ function updateOffset(delta, reset = false) {
         offsets[active] = next;
         chrome.storage.local.set({ ravenSubOffsets: offsets }, () => {
             refreshUI();
-            sendToActiveTab({ type: 'SYNC_STATE' });
+            broadcastToAllFrames({ type: 'SYNC_STATE' });
             status.textContent = `Décalage mémorisé : ${next >= 0 ? '+' : ''}${next.toFixed(1)}s`;
         });
     });
@@ -206,6 +225,11 @@ async function refreshUI() {
             const names = Object.keys(lib).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
             const activeIdx = names.indexOf(active);
 
+            isExtensionEnabled = prefs.enabled !== false;
+            document.body.classList.toggle('extension-paused', !isExtensionEnabled);
+            masterToggleBtn.classList.toggle('is-paused', !isExtensionEnabled);
+            masterToggleLabel.textContent = isExtensionEnabled ? 'ACTIF' : 'PAUSE';
+
             libCount.textContent = `${names.length} fichier${names.length > 1 ? 's' : ''}`;
             epList.innerHTML = '';
 
@@ -214,14 +238,16 @@ async function refreshUI() {
                 libActions.style.display = 'none';
                 offsetVal.textContent = '+0.0s';
                 offsetSub.textContent = 'Aucun épisode';
-                syncBadge.textContent = 'En attente de fichier';
+                syncBadge.textContent = isExtensionEnabled ? 'En attente de fichier' : 'En pause';
             } else {
                 pickerBox.style.display = 'flex';
                 libActions.style.display = 'flex';
                 const off = active ? offsets[active] || 0 : 0;
                 offsetVal.textContent = `${off >= 0 ? '+' : ''}${off.toFixed(1)}s`;
                 offsetSub.textContent = active ? '✓ Mémorisé pour cet épisode' : 'Choisis un épisode';
-                syncBadge.textContent = `Synchronisé • Écart ${off >= 0 ? '+' : ''}${off.toFixed(1)}s`;
+                syncBadge.textContent = isExtensionEnabled
+                    ? `Synchronisé • Écart ${off >= 0 ? '+' : ''}${off.toFixed(1)}s`
+                    : 'Tracking & affichage en pause';
 
                 names.forEach((name, idx) => {
                     const item = document.createElement('div');
@@ -236,7 +262,7 @@ async function refreshUI() {
                     if (name === active) {
                         tag.className = 'ep-tag tag-live';
                         tag.id = 'activeEpTime';
-                        tag.textContent = '▶ EN COURS';
+                        tag.textContent = isExtensionEnabled ? '▶ EN COURS' : '⏸ EN PAUSE';
                     } else if (activeIdx !== -1 && idx < activeIdx) {
                         tag.className = 'ep-tag tag-done';
                         tag.textContent = '✓ Visionné';
@@ -256,7 +282,7 @@ async function refreshUI() {
                         const nextActive = active === name ? '' : active;
                         chrome.storage.local.set({ ravenSubLibrary: lib, ravenSubOffsets: offsets, ravenSubActive: nextActive }, () => {
                             refreshUI();
-                            sendToActiveTab({ type: 'SYNC_STATE' });
+                            broadcastToAllFrames({ type: 'SYNC_STATE' });
                             status.textContent = 'Épisode supprimé';
                         });
                     };
@@ -264,7 +290,7 @@ async function refreshUI() {
                     item.onclick = () => {
                         chrome.storage.local.set({ ravenSubActive: name }, () => {
                             refreshUI();
-                            sendToActiveTab({ type: 'SYNC_STATE' });
+                            broadcastToAllFrames({ type: 'SYNC_STATE' });
                             status.textContent = `Actif : ${name.replace(/\.(srt|vtt|ass|ssa)$/i, '')}`;
                         });
                     };
@@ -299,7 +325,15 @@ async function refreshUI() {
     );
 }
 
-// Active le pointeur uniquement sur le cadre principal (frameId: 0) puis ferme la popup
+masterToggleBtn.onclick = () => {
+    const nextEnabled = !isExtensionEnabled;
+    updatePrefs(
+        (p) => (p.enabled = nextEnabled),
+        nextEnabled ? 'RavenSub réactivé' : 'RavenSub mis en pause'
+    );
+    setTimeout(pollVideoTimer, 50);
+};
+
 pickElemBtn.onclick = async () => {
     const tab = await getActiveTab();
     if (!tab || !tab.id || !tab.url || !tab.url.startsWith('http')) {
@@ -338,7 +372,7 @@ clearPickBtn.onclick = () => {
         delete pickers[currentHostname];
         chrome.storage.local.set({ ravenSubPickers: pickers }, () => {
             refreshUI();
-            sendToActiveTab({ type: 'SYNC_STATE' });
+            broadcastToAllFrames({ type: 'SYNC_STATE' });
             status.textContent = 'Cible supprimée pour ce site';
         });
     });
@@ -363,7 +397,7 @@ document.getElementById('nextEpBtnTop').onclick = () => {
             const nextEp = names[idx + 1];
             chrome.storage.local.set({ ravenSubActive: nextEp }, () => {
                 refreshUI();
-                sendToActiveTab({ type: 'SYNC_STATE' });
+                broadcastToAllFrames({ type: 'SYNC_STATE' });
                 status.textContent = `Passage à : ${nextEp.replace(/\.(srt|vtt|ass|ssa)$/i, '')}`;
             });
         } else {
@@ -375,7 +409,7 @@ document.getElementById('nextEpBtnTop').onclick = () => {
 document.getElementById('delAllBtn').onclick = () => {
     chrome.storage.local.set({ ravenSubLibrary: {}, ravenSubOffsets: {}, ravenSubActive: '' }, () => {
         refreshUI();
-        sendToActiveTab({ type: 'SYNC_STATE' });
+        broadcastToAllFrames({ type: 'SYNC_STATE' });
         status.textContent = 'Bibliothèque vidée';
     });
 };
@@ -399,7 +433,7 @@ bgCheck.onchange = () => updatePrefs((p) => (p.bgBox = bgCheck.checked));
 autoNextCheck.onchange = () => updatePrefs((p) => (p.autoNext = autoNextCheck.checked));
 hudTimerCheck.onchange = () => updatePrefs((p) => (p.showHudTimer = hudTimerCheck.checked));
 
-sendToActiveTab({ type: 'SYNC_STATE' });
+broadcastToAllFrames({ type: 'SYNC_STATE' });
 refreshUI();
 pollVideoTimer();
 setInterval(pollVideoTimer, 150);

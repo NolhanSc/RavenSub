@@ -5,7 +5,7 @@
     let subs = [];
     let activeName = '';
     let offset = 0;
-    let prefs = { fontSize: 28, bottomPct: 10, color: '#ffffff', bgBox: false, autoNext: false, showHudTimer: false };
+    let prefs = { enabled: true, fontSize: 28, bottomPct: 10, color: '#ffffff', bgBox: false, autoNext: false, showHudTimer: false };
     let tempBannerUntil = 0;
     let tempBannerText = '';
     let lastPublishedAt = 0;
@@ -70,7 +70,29 @@
         return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
     }
 
+    function setPausedVisualState(paused) {
+        if (paused) {
+            wrapper.setAttribute('hidden', 'true');
+            wrapper.style.setProperty('display', 'none', 'important');
+            wrapper.style.setProperty('visibility', 'hidden', 'important');
+            wrapper.style.setProperty('opacity', '0', 'important');
+            overlay.innerText = '';
+            overlay.style.backgroundColor = 'transparent';
+            hudBadge.style.display = 'none';
+        } else {
+            wrapper.removeAttribute('hidden');
+            wrapper.style.setProperty('display', 'flex', 'important');
+            wrapper.style.setProperty('visibility', 'visible', 'important');
+            wrapper.style.setProperty('opacity', '1', 'important');
+        }
+    }
+
     function applyVisualPrefs() {
+        if (prefs.enabled === false) {
+            setPausedVisualState(true);
+            return;
+        }
+        setPausedVisualState(false);
         wrapper.style.bottom = `${prefs.bottomPct}%`;
         overlay.style.fontSize = `${prefs.fontSize}px`;
         overlay.style.color = prefs.color;
@@ -133,7 +155,6 @@
             .filter(Boolean);
     }
 
-    // Génère un sélecteur CSS qui résiste aux classes dynamiques (ex: .active)
     function buildCssSelector(el) {
         if (!el || el.nodeType !== 1) return '';
         if (el.id && !/^\d/.test(el.id) && document.querySelectorAll(`#${CSS.escape(el.id)}`).length === 1) {
@@ -150,7 +171,6 @@
                 break;
             }
 
-            // Conserve uniquement les classes structurelles (ignore active/selected/hover)
             const stableClasses = Array.from(current.classList || []).filter(
                 (c) => c.length > 1 && !/^(active|selected|current|focus|hover|open|show|is-)/i.test(c)
             );
@@ -251,11 +271,12 @@
 
         chrome.storage.local.get(['ravenSubPickers', 'ravenSubPrefs'], (res) => {
             const pickers = res.ravenSubPickers || {};
-            const updatedPrefs = { ...prefs, ...(res.ravenSubPrefs || {}), autoNext: true };
+            const updatedPrefs = { ...prefs, ...(res.ravenSubPrefs || {}), enabled: true, autoNext: true };
             pickers[siteHost] = { selector, lastText: textValue };
             prefs = updatedPrefs;
 
             chrome.storage.local.set({ ravenSubPickers: pickers, ravenSubPrefs: updatedPrefs }, () => {
+                applyVisualPrefs();
                 showTemp(`Cible mémorisée : « ${textValue.slice(0, 34)} »`);
             });
         });
@@ -311,6 +332,7 @@
     }
 
     function switchToNextEpisode(newTextLabel) {
+        if (prefs.enabled === false) return;
         chrome.storage.local.get(['ravenSubLibrary', 'ravenSubActive', 'ravenSubPrefs', 'ravenSubLastSwitch'], (res) => {
             if (chrome.runtime.lastError) return;
             const now = Date.now();
@@ -318,7 +340,7 @@
 
             const p = { ...prefs, ...(res.ravenSubPrefs || {}) };
             const current = res.ravenSubActive || activeName;
-            if (!p.autoNext || !current) return;
+            if (p.enabled === false || !p.autoNext || !current) return;
 
             const lib = res.ravenSubLibrary || {};
             const names = Object.keys(lib).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
@@ -333,11 +355,11 @@
     }
 
     function checkPickedElementChange() {
-        if (!isTopFrame) return;
+        if (!isTopFrame || prefs.enabled === false) return;
         chrome.storage.local.get(['ravenSubPickers', 'ravenSubPrefs'], (res) => {
             if (chrome.runtime.lastError) return;
             const p = { ...prefs, ...(res.ravenSubPrefs || {}) };
-            if (!p.autoNext) return;
+            if (p.enabled === false || !p.autoNext) return;
 
             const pickers = res.ravenSubPickers || {};
             const siteData = pickers[siteHost];
@@ -366,17 +388,24 @@
             ['ravenSubLibrary', 'ravenSubActive', 'ravenSubOffsets', 'ravenSubPrefs'],
             (res) => {
                 if (chrome.runtime.lastError) return;
+                const wasEnabled = prefs.enabled !== false;
                 prefs = { ...prefs, ...(res.ravenSubPrefs || {}) };
+                const nowEnabled = prefs.enabled !== false;
                 const lib = res.ravenSubLibrary || {};
                 const active = res.ravenSubActive || '';
                 const offsets = res.ravenSubOffsets || {};
+
+                if (!nowEnabled) {
+                    setPausedVisualState(true);
+                    return;
+                }
 
                 if (active && lib[active]) {
                     const changedFile = active !== activeName;
                     activeName = active;
                     subs = parseSubtitles(lib[active], active);
                     offset = offsets[active] || 0;
-                    if (announce || changedFile) {
+                    if (announce || changedFile || (!wasEnabled && nowEnabled)) {
                         showTemp(`RavenSub : ${active.replace(/\.(srt|vtt|ass|ssa)$/i, '').slice(0, 42)}`);
                     }
                 } else {
@@ -407,17 +436,18 @@
             content = new TextDecoder('windows-1252').decode(buffer);
         }
 
-        chrome.storage.local.get(['ravenSubLibrary'], (res) => {
+        chrome.storage.local.get(['ravenSubLibrary', 'ravenSubPrefs'], (res) => {
             const lib = res.ravenSubLibrary || {};
+            const updatedPrefs = { ...prefs, ...(res.ravenSubPrefs || {}), enabled: true };
             lib[file.name] = content;
-            chrome.storage.local.set({ ravenSubLibrary: lib, ravenSubActive: file.name }, () => {
+            chrome.storage.local.set({ ravenSubLibrary: lib, ravenSubActive: file.name, ravenSubPrefs: updatedPrefs }, () => {
                 syncState(true);
             });
         });
     });
 
     document.addEventListener('keydown', (e) => {
-        if (pickerActive || !subs.length) return;
+        if (pickerActive || prefs.enabled === false || !subs.length) return;
         const tag = (e.target && e.target.tagName) || '';
         if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target.isContentEditable) return;
 
@@ -464,6 +494,13 @@
     chrome.storage.onChanged.addListener((changes) => {
         const keys = Object.keys(changes);
         if (keys.length === 1 && keys[0] === 'ravenSubLiveStatus') return;
+        if (changes.ravenSubPrefs && changes.ravenSubPrefs.newValue) {
+            prefs = { ...prefs, ...changes.ravenSubPrefs.newValue };
+            if (prefs.enabled === false) {
+                setPausedVisualState(true);
+                return;
+            }
+        }
         syncState(false);
     });
 
@@ -480,6 +517,12 @@
     function renderLoop() {
         frameCounter++;
 
+        if (prefs.enabled === false) {
+            setPausedVisualState(true);
+            requestAnimationFrame(renderLoop);
+            return;
+        }
+
         if (isTopFrame && frameCounter % 50 === 0) {
             checkPickedElementChange();
         }
@@ -490,6 +533,7 @@
         if (video) {
             const target = document.fullscreenElement || document.body || document.documentElement;
             if (target && !target.contains(wrapper)) target.appendChild(wrapper);
+            setPausedVisualState(false);
 
             const t = video.currentTime + offset;
             const current = subs.length ? subs.find((s) => t >= s.start && t <= s.end) : null;
